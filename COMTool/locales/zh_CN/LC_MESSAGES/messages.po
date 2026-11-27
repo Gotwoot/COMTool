@@ -493,10 +493,7 @@ msgid "Show recived data as hex format"
 msgstr "使用十六进制表示方法显示收到的数据"
 
 #: plugins/dbg.py:158
-msgid ""
-"Auto\n"
-"Linefeed\n"
-"ms"
+msgid "Auto Linefeed"
 msgstr "自动换行"
 
 #: plugins/dbg.py:159 plugins/dbg.py:162
@@ -554,9 +551,7 @@ msgid "Get send data as hex format, e.g. hex '31 32 33' equal to ascii '123'"
 msgstr "以十六进制的格式获取将要发送的数据，比如 十六进制的'31 32 33' 和 ascii编码的 '123' 等效"
 
 #: plugins/dbg.py:193
-msgid ""
-"Timed Send\n"
-"ms"
+msgid "Timed Send"
 msgstr "定时发送"
 
 #: plugins/dbg.py:194 plugins/dbg.py:197
@@ -949,6 +944,134 @@ msgstr "终端"
 #: plugins/myplugin2/comtool_plugin_myplugin2/myplugin2.py:30
 msgid "my plugin2"
 msgstr "我的插件2"
+
+#: plugins/waterflow.py
+msgid "Water Flow Meter"
+msgstr "水流量表"
+
+#: plugins/waterflow.py
+msgid "Meter data will be parsed and shown here"
+msgstr "收到的表计数据将在此解析显示"
+
+#: plugins/waterflow.py
+msgid "Meter Command"
+msgstr "表计指令"
+
+#: plugins/waterflow.py
+msgid "Meter Address"
+msgstr "表计地址"
+
+#: plugins/waterflow.py
+msgid "14 hex digits, e.g. 61159002000000"
+msgstr "14 位十六进制，例如 61159002000000"
+
+#: plugins/waterflow.py
+msgid "Read command assembled from address"
+msgstr "按地址组装出的读指令"
+
+#: plugins/waterflow.py
+msgid "Read Once"
+msgstr "读取一次"
+
+#: plugins/waterflow.py
+msgid "Auto Read"
+msgstr "自动读取"
+
+#: plugins/waterflow.py
+msgid "Auto read interval, unit: ms"
+msgstr "自动读取间隔，单位 ms"
+
+#: plugins/waterflow.py
+msgid "Read Command"
+msgstr "读指令"
+
+#: plugins/waterflow.py
+msgid "Address error, should be 14 hex digits like 61159002000000"
+msgstr "地址错误，应为 14 位十六进制，如 61159002000000"
+
+#: plugins/waterflow.py
+msgid "Auto read interval error, must be integer"
+msgstr "自动读取间隔错误，必须是整数"
+
+#: plugins/waterflow.py
+msgid "Data length {} not as expected 46, show raw only"
+msgstr "数据区长度 {} 与预期 46 不符，仅显示原始数据"
+
+#: plugins/waterflow.py
+msgid "BCD error"
+msgstr "BCD 错误"
+
+#: plugins/waterflow.py
+msgid "Real Time"
+msgstr "实时时间"
+
+#: plugins/waterflow.py
+msgid "Invalid"
+msgstr "无效"
+
+#: plugins/waterflow.py
+msgid "Status"
+msgstr "状态"
+
+#: plugins/waterflow.py
+msgid "Unknown"
+msgstr "未识别"
+
+#: plugins/waterflow.py
+msgid "Data"
+msgstr "数据"
+
+#: plugins/waterflow.py
+msgid "Control Code"
+msgstr "控制码"
+
+#: plugins/waterflow.py
+msgid "Raw frame"
+msgstr "原始帧"
+
+#: plugins/waterflow.py
+msgid "Heat Power"
+msgstr "热功率"
+
+#: plugins/waterflow.py
+msgid "Flow Rate"
+msgstr "流速"
+
+#: plugins/waterflow.py
+msgid "Accumulated Flow"
+msgstr "累积流量"
+
+#: plugins/waterflow.py
+msgid "Supply Temperature"
+msgstr "供水温度"
+
+#: plugins/waterflow.py
+msgid "Return Temperature"
+msgstr "回水温度"
+
+#: plugins/waterflow.py
+msgid "Accumulated Working Time"
+msgstr "累积工作时间"
+
+#: plugins/waterflow.py
+msgid "Cold Water Meter"
+msgstr "冷水表"
+
+#: plugins/waterflow.py
+msgid "Hot Water Meter"
+msgstr "热水表"
+
+#: plugins/waterflow.py
+msgid "Heat Meter"
+msgstr "热量表"
+
+#: plugins/waterflow.py
+msgid "Gas Meter"
+msgstr "燃气表"
+
+#: plugins/waterflow.py
+msgid "Electricity Meter"
+msgstr "电表"
 
 #~ msgid "Donate"
 #~ msgstr "捐献"

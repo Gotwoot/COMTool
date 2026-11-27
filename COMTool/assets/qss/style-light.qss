@@ -166,6 +166,29 @@ QMessageBox {
     width:60px;
     min-width:60px;
 }
+
+/* 左侧设置栏紧凑化 */
+.settingWidget QGroupBox {
+    margin-top: 1.8ex;
+}
+.settingWidget QComboBox {
+    padding: 0px 8px 0px 3px;
+    min-height: 18px;
+    max-height: 22px;
+}
+.settingWidget QLineEdit {
+    min-height: 18px;
+    max-height: 22px;
+}
+.settingWidget QCheckBox,
+.settingWidget QRadioButton {
+    max-height: 20px;
+}
+.settingWidget QPushButton {
+    min-height: 18px;
+    max-height: 22px;
+    min-width: 60px;
+}
 QComboBox {
     border: 2px solid #dde4ec;
     border-radius: 5px;

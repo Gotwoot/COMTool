@@ -1,5 +1,5 @@
 import ctypes
-from PyQt5.QtCore import pyqtSignal, QPoint, Qt, QEvent, QObject
+from PyQt5.QtCore import pyqtSignal, QPoint, QRect, Qt, QEvent, QObject
 from PyQt5.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QLabel, QStyleOption, QStyle, QPushButton, QTextEdit,
                             QPlainTextEdit, QMainWindow, QComboBox, QListView, QTabWidget, QStackedWidget, QListWidget,
                             QGridLayout, QLineEdit, QDialog, QScrollArea)
@@ -193,6 +193,8 @@ class EventFilter(QObject):
     _readyToMove = False
     _moving = False
     _resizeCursor = False
+    _resizeDrag = None      # 手动拖拽调整大小时的状态
+    _cursorOwners = {}      # 记录被临时改成缩放光标的控件及其原光标
 
     def listenWindow(self, window):
         self.windows.append(window)
@@ -241,6 +243,72 @@ class EventFilter(QObject):
             if window.windowState() != Qt.WindowFullScreen:
                 window.startSystemMove()
 
+    # ---- 无边框窗口：用子控件上的鼠标事件实现边缘拖拽调整大小 ----
+    def getWidgetEdges(self, obj, pos):
+        '''把子控件内的坐标换算到顶层窗口，返回 (窗口, 边缘)'''
+        win = obj.window()
+        if win in self.windows and win.windowState() == Qt.WindowNoState:
+            p = obj.mapTo(win, pos)
+            return win, self._get_edges(p, win.width(), win.height(), offset=1)
+        return None, 0
+
+    def setResizeCursor(self, obj, edges):
+        if edges:
+            cursor = self._get_cursor(edges)
+            if not obj in self._cursorOwners:
+                self._cursorOwners[obj] = obj.cursor()
+            obj.setCursor(cursor)
+        elif obj in self._cursorOwners:
+            obj.setCursor(self._cursorOwners.pop(obj))
+        else:
+            self._resizeCursor = False
+
+    def startResizeDrag(self, win, edges, global_pos):
+        self._resizeDrag = {
+            "window": win,
+            "edges": edges,
+            "pos": global_pos,
+            "geometry": win.geometry(),
+        }
+        # 优先交给系统处理边框拖拽，失败则使用内置实现
+        try:
+            handle = win.windowHandle()
+            if handle is not None and handle.startSystemResize(edges):
+                self._resizeDrag = None
+        except Exception:
+            pass
+
+    def resizeByDrag(self, global_pos):
+        drag = self._resizeDrag
+        if not drag:
+            return
+        win = drag["window"]
+        edges = drag["edges"]
+        delta = global_pos - drag["pos"]
+        geo = QRect(drag["geometry"])
+        if edges & Qt.LeftEdge:
+            geo.setLeft(geo.left() + delta.x())
+        if edges & Qt.RightEdge:
+            geo.setRight(geo.right() + delta.x())
+        if edges & Qt.TopEdge:
+            geo.setTop(geo.top() + delta.y())
+        if edges & Qt.BottomEdge:
+            geo.setBottom(geo.bottom() + delta.y())
+        # 不小于窗口自身最小尺寸，避免布局被压坏
+        min_w = win.minimumSizeHint().width()
+        min_h = win.minimumSizeHint().height()
+        if geo.width() < min_w:
+            if edges & Qt.LeftEdge:
+                geo.setLeft(geo.right() - min_w)
+            else:
+                geo.setRight(geo.left() + min_w)
+        if geo.height() < min_h:
+            if edges & Qt.TopEdge:
+                geo.setTop(geo.bottom() - min_h)
+            else:
+                geo.setBottom(geo.top() + min_h)
+        win.setGeometry(geo)
+
     def eventFilter(self, obj, event):
         # print(obj, event.type(), obj.isWindowType(), QEvent.MouseMove)
         if obj.isWindowType():
@@ -252,6 +320,27 @@ class EventFilter(QObject):
             if event.type() == QEvent.TouchUpdate and not self._moving:
                 self._moving = True
                 self.moveOrResize(obj, event.pos(), obj.width(), obj.height())
+        elif isinstance(obj, QWidget) and isinstance(event, QMouseEvent) and obj.window() in self.windows:
+            # 鼠标落在子控件上时，也能拖拽窗口边缘调整大小
+            win = obj.window()
+            if event.type() == QEvent.MouseMove:
+                if self._resizeDrag:
+                    self.resizeByDrag(event.globalPos())
+                    event.accept()
+                    return True
+                if win.windowState() == Qt.WindowNoState:
+                    _, edges = self.getWidgetEdges(obj, event.pos())
+                    self.setResizeCursor(obj, edges)
+            elif event.type() == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
+                _, edges = self.getWidgetEdges(obj, event.pos())
+                if edges:
+                    self.startResizeDrag(win, edges, event.globalPos())
+                    event.accept()
+                    return True
+            elif event.type() == QEvent.MouseButtonRelease and self._resizeDrag:
+                self._resizeDrag = None
+                event.accept()
+                return True
         elif isinstance(event, QMouseEvent):
             if obj in self.windows:
                 if event.button() == Qt.LeftButton :

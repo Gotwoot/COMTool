@@ -148,6 +148,17 @@ class MainWindow(CustomTitleBarWindowMixin, QMainWindow):
                     except Exception: # for no number tailed name
                         item["name"] = pluginClass.name
                     self.addItem(pluginClass, nameSaved=item["name"], setCurrent=setCurr, connsConfigs = item["config"]["conns"], pluginConfig=item["config"]["plugin"])
+            # 水流量表为新增内置插件，首次启动自动创建一个标签页；用户手动关闭后不再自动添加
+            try:
+                waterflowAdded = self.config["waterflowAdded"]
+            except KeyError:
+                waterflowAdded = False
+            if not waterflowAdded:
+                if not any(item["pluginId"] == "waterflow" for item in self.config["items"]):
+                    pluginClass = self.getPluginClassById("waterflow")
+                    if pluginClass:
+                        self.addItem(pluginClass)
+                self.config["waterflowAdded"] = True
         else:  # load builtin plugins
             for id, pluginClass in builtinPlugins.items(): 
                 self.addItem(pluginClass)
@@ -373,7 +384,11 @@ class MainWindow(CustomTitleBarWindowMixin, QMainWindow):
         if sys.platform == 'darwin':
             self.macOsAddDockMenu()
 
-        self.resize(850, 500)
+        # 默认尺寸按可用屏幕区域计算（已排除菜单栏 / Dock），避免窗口超出屏幕
+        avail = QDesktopWidget().availableGeometry()
+        width = min(1000, max(640, int(avail.width() * 0.72)))
+        height = min(720, max(460, int(avail.height() * 0.75)))
+        self.resize(width, height)
         self.MoveToCenter()
         self.show()
 

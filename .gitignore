@@ -8,6 +8,7 @@ dist
 build
 *.egg-info
 *.pyc
+.venv
 
 *.spec
 .DS_Store

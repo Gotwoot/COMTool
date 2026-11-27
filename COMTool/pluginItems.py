@@ -63,6 +63,8 @@ class PluginItem:
         # frame
         self.widget = self.newFrame(self.isAddConn)
         self.uiLoadConfigs()
+        # 连接参数控件在 uiLoadConfigs 时才挂到设置栏，挂载后再压缩一次
+        self.compactLayout(self.settingContentWidget)
         self.initEvent()
     
     def newConnWidgets(self):
@@ -83,6 +85,22 @@ class PluginItem:
             connsWidgets.append(widget)
         return conns, connsWidgets
 
+    def compactLayout(self, widget, margin=3, spacing=2):
+        '''递归压缩布局间距（只用于左侧设置栏，不影响控件本身逻辑）'''
+        layout = widget.layout()
+        if layout is None:
+            return
+        layout.setContentsMargins(margin, margin, margin, margin)
+        layout.setSpacing(spacing)
+        for i in range(layout.count()):
+            item = layout.itemAt(i)
+            sub = item.widget()
+            if sub is not None:
+                self.compactLayout(sub, margin, spacing)
+            elif item.layout() is not None:
+                item.layout().setContentsMargins(margin, margin, margin, margin)
+                item.layout().setSpacing(spacing)
+
     def newFrame(self, isAddConn):
         wrapper = QWidget()
         wrapperLayout = QVBoxLayout()
@@ -95,10 +113,11 @@ class PluginItem:
         if not statusBar is None:
             wrapperLayout.addWidget(statusBar)
         # widgets settings
-        self.settingWidget = QWidget()
-        self.settingWidget.setProperty("class","settingWidget")
+        #   内容放在滚动区里，避免左侧设置面板把窗口最小高度撑得过大
+        self.settingContentWidget = QWidget()
+        self.settingContentWidget.setProperty("class","settingWidget")
         settingLayout = QVBoxLayout()
-        self.settingWidget.setLayout(settingLayout)
+        self.settingContentWidget.setLayout(settingLayout)
         #    get connection settings widgets
         if isAddConn:
             connSettingsGroupBox = QGroupBox(_("Connection"))
@@ -120,6 +139,15 @@ class PluginItem:
         if not subSettingWidget is None:
             settingLayout.addWidget(subSettingWidget)
         settingLayout.addStretch()
+        #   紧凑化左侧设置栏：缩小各层布局间距与边距，减少滚动
+        self.compactLayout(self.settingContentWidget)
+        #   设置面板外层滚动区（settingWidget 仍作为显隐/布局对象，外部接口不变）
+        self.settingWidget = QScrollArea()
+        self.settingWidget.setWidgetResizable(True)
+        self.settingWidget.setFrameShape(QScrollArea.NoFrame)
+        self.settingWidget.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        self.settingWidget.setWidget(self.settingContentWidget)
+        self.settingWidget.setMinimumWidth(200)
         # widgets main
         self.mainWidget = self.plugin.onWidgetMain(widget)
         # widgets functional
