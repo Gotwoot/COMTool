@@ -1,4 +1,4 @@
-import os, sys, shutil
+import os, sys, shutil, subprocess
 sys.path.insert(1,"./COMTool/")
 from COMTool import version, i18n
 import zipfile
@@ -19,6 +19,11 @@ hidden_imports = [
 ]
 
 
+# use current interpreter to call pyinstaller/pyi-makespec,
+# so it works even if python Scripts dir is not in PATH (e.g. git bash / user install)
+PYINSTALLER = [sys.executable, "-m", "PyInstaller"]
+PYI_MAKESPEC = [sys.executable, "-m", "PyInstaller.utils.cliutils.makespec"]
+
 linux_out = "comtool_ubuntu_v{}.tar.xz".format(version.__version__)
 macos_out = "comtool_macos_v{}.dmg".format(version.__version__)
 windows_out = "comtool_windows_v{}.7z".format(version.__version__)
@@ -33,14 +38,29 @@ def zip(out, path):
                 target.write(os.path.join(i[0],n))
     os.chdir(cwd)
 
+def find_7z():
+    for name in ("7z", "7za", "7zr"):
+        exe = shutil.which(name)
+        if exe:
+            return exe
+    return None
+
 def zip_7z(out, path):
     out = os.path.abspath(out)
+    seven_z = find_7z()
+    if not seven_z:
+        # 7z not installed, fallback to python zipfile
+        out = os.path.splitext(out)[0] + ".zip"
+        print("-- 7z not found, fallback to zip:", out)
+        zip(out, path)
+        return out
     cwd = os.getcwd()
     os.chdir(os.path.dirname(path))
-    ret = os.system(f"7z a -t7z -mx=9 {out} {os.path.basename(path)}")
+    ret = subprocess.call([seven_z, "a", "-t7z", "-mx=9", out, os.path.basename(path)])
+    os.chdir(cwd)
     if ret != 0:
         raise Exception("7z compress failed")
-    os.chdir(cwd)
+    return out
 
 def upadte_spec_bundle(spec_path, items = {}, plist_items={}):
     with open(spec_path) as f:
@@ -93,15 +113,15 @@ def pack():
     if os.path.exists("COMTool/__pycache__"):
         shutil.rmtree("COMTool/__pycache__")
 
-    hidden_imports_str = ""
+    hidden_imports_args = []
     for item in hidden_imports:
-        hidden_imports_str += f'--hidden-import {item} '
+        hidden_imports_args += ["--hidden-import", item]
     if sys.platform.startswith("win32"):
-        cmd = f'pyinstaller {hidden_imports_str} -p "COMTool" --add-data="COMTool/assets;assets" --add-data="COMTool/locales;locales" --add-data="COMTool/protocols;protocols" --add-data="README.MD;./" --add-data="README_ZH.MD;./" -i="COMTool/assets/logo.ico" -w COMTool/Main.py -n comtool'
+        cmd = PYINSTALLER + hidden_imports_args + ["-p", "COMTool", "--add-data=COMTool/assets;assets", "--add-data=COMTool/locales;locales", "--add-data=COMTool/protocols;protocols", "--add-data=README.MD;./", "--add-data=README_ZH.MD;./", "-i=COMTool/assets/logo.ico", "-w", "COMTool/Main.py", "-n", "comtool"]
     elif sys.platform.startswith("darwin"):
         # macos not case insensitive, so can not contain comtool file and COMTool dir, so we copy to binary root dir
-        cmd = f'pyi-makespec {hidden_imports_str} -p "COMTool" --add-data="COMTool/assets:assets" --add-data="COMTool/locales:locales" --add-data="COMTool/protocols:protocols" --add-data="README_ZH.MD:./" --add-data="README.MD:./" -i="COMTool/assets/logo.icns" -w COMTool/Main.py  -n comtool'
-        ret = os.system(cmd)
+        cmd = PYI_MAKESPEC + hidden_imports_args + ["-p", "COMTool", "--add-data=COMTool/assets:assets", "--add-data=COMTool/locales:locales", "--add-data=COMTool/protocols:protocols", "--add-data=README_ZH.MD:./", "--add-data=README.MD:./", "-i=COMTool/assets/logo.icns", "-w", "COMTool/Main.py", "-n", "comtool"]
+        ret = subprocess.call(cmd)
         if ret != 0:
             raise Exception("pack failed")
         print("-- update bundle for macos build")
@@ -114,12 +134,12 @@ def pack():
                 "CFBundleShortVersionString": version.__version__
             }) # enable multi instance support
         print("-- update bundle for macos build complete")
-        cmd = 'pyinstaller comtool.spec'
+        cmd = PYINSTALLER + ["comtool.spec"]
     else:
-        cmd = f'pyinstaller {hidden_imports_str} -p "COMTool" --add-data="COMTool/assets:assets" --add-data="COMTool/locales:locales" --add-data="COMTool/protocols:protocols" --add-data="README.MD:./" --add-data="README_ZH.MD:./" -i="COMTool/assets/logo.ico" -w COMTool/Main.py -n comtool'
+        cmd = PYINSTALLER + hidden_imports_args + ["-p", "COMTool", "--add-data=COMTool/assets:assets", "--add-data=COMTool/locales:locales", "--add-data=COMTool/protocols:protocols", "--add-data=README.MD:./", "--add-data=README_ZH.MD:./", "-i=COMTool/assets/logo.ico", "-w", "COMTool/Main.py", "-n", "comtool"]
 
-    print("-- execute:", cmd)
-    ret = os.system(cmd)
+    print("-- execute:", " ".join(cmd))
+    ret = subprocess.call(cmd)
     if ret != 0:
         raise Exception("pack failed")
 

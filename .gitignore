@@ -20,8 +20,10 @@ config.json
 comtool.log
 comtool.*.json
 *.tar.xz
+*.7z
 *.dmg
 *.zip
 *.log
 config.*.json
 comtool_*_v*.*
+*.exe
