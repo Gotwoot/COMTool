@@ -994,6 +994,42 @@ msgid "Auto read interval error, must be integer"
 msgstr "自动读取间隔错误，必须是整数"
 
 #: plugins/waterflow.py
+msgid "Browse..."
+msgstr "浏览..."
+
+#: plugins/waterflow.py
+msgid "Output simulated meter data periodically, no hardware needed"
+msgstr "周期性输出仿真表计数据，无需连接硬件"
+
+#: plugins/waterflow.py
+msgid "Simulate Output"
+msgstr "仿真输出"
+
+#: plugins/waterflow.py
+msgid "Simulation interval error, must be integer"
+msgstr "仿真输出间隔错误，必须是整数"
+
+#: plugins/waterflow.py
+msgid "Simulation interval, unit: ms"
+msgstr "仿真输出间隔，单位：ms"
+
+#: plugins/waterflow.py
+msgid "Save Parsed Data"
+msgstr "保存解析数据"
+
+#: plugins/waterflow.py
+msgid "Save parsed data failed:"
+msgstr "保存解析数据失败："
+
+#: plugins/waterflow.py
+msgid "Save parsed data to file"
+msgstr "保存解析数据到文件"
+
+#: plugins/waterflow.py
+msgid "Select a file to save parsed data"
+msgstr "选择保存解析数据的文件"
+
+#: plugins/waterflow.py
 msgid "Data length {} not as expected 46, show raw only"
 msgstr "数据区长度 {} 与预期 46 不符，仅显示原始数据"
 

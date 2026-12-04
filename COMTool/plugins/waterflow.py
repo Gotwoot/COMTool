@@ -21,16 +21,23 @@ except ImportError:
     from dbg import Plugin as DbgPlugin
 
 try:
+    import utils
+except ImportError:
+    from COMTool import utils
+
+try:
     from conn.base import ConnectionStatus
 except ImportError:
     from COMTool.conn.base import ConnectionStatus
 
 from PyQt5.QtCore import pyqtSignal, QTimer
 from PyQt5.QtWidgets import (QPushButton, QGridLayout, QTextEdit,
-                             QLabel, QCheckBox, QLineEdit, QGroupBox)
+                             QLabel, QCheckBox, QLineEdit, QGroupBox,
+                             QFileDialog)
 from PyQt5.QtGui import QFont, QTextCursor
 import threading
 import time
+import os
 from datetime import datetime
 
 METER_TYPE_HEAT = 0x20
@@ -38,16 +45,21 @@ READ_DATA = b"\x90\x1F\x00"
 FRAME_HEAD = b"\xFE\xFE\xFE\xFE"
 
 # 热量表 90 1F 应答字段，帧内为 BCD（高字节在前，不做反序）
-# (显示名, 从数据区末尾起算的偏移, 字节数, 小数位, 单位)
+# (显示缩写, 显示名, 从数据区末尾起算的偏移, 字节数, 小数位, 单位)
 # 说明：偏移由样例帧推导；不同表计若字段长度/顺序不同，调整此表即可
 HEAT_FIELDS = [
-    (_("Heat Power"), -30, 2, 2, "kW"),
-    (_("Flow Rate"), -26, 2, 2, "m³/h"),
-    (_("Accumulated Flow"), -22, 3, 0, "m³"),
-    (_("Supply Temperature"), -17, 2, 2, "℃"),
-    (_("Return Temperature"), -14, 2, 2, "℃"),
-    (_("Accumulated Working Time"), -12, 3, 0, "h"),
+    ("HP", _("Heat Power"), -30, 2, 2, "kW"),
+    ("FRate", _("Flow Rate"), -26, 2, 2, "m³/h"),
+    ("AF", _("Accumulated Flow"), -22, 3, 0, "m³"),
+    ("ST", _("Supply Temperature"), -17, 2, 2, "℃"),
+    ("RT", _("Return Temperature"), -14, 2, 2, "℃"),
+    ("AT", _("Accumulated Working Time"), -12, 3, 0, "h"),
 ]
+
+# 仿真输出模板：真实热量表 90 1F 应答的数据区（46 字节）
+SIM_TEMPLATE_DATA = bytes.fromhex(
+    "90 1F 00 00 00 00 79 05 00 00 00 91 05 00 00 00 00 17 00 00 00 00 35 "
+    "00 00 37 09 2C 00 19 05 00 45 42 05 58 04 20 26 11 27 09 02 05 00 70")
 
 METER_TYPE_NAMES = {
     0x10: _("Cold Water Meter"),
@@ -75,6 +87,42 @@ def bcd_to_int(raw: bytes) -> int:
     for b in raw:
         value = value * 100 + bcd_byte(b)
     return value
+
+
+def int_to_bcd(value: int, length: int) -> bytes:
+    '''整数转 BCD，如 (3709, 3) -> 00 37 09'''
+    text = "{:0{}d}".format(int(value), length * 2)
+    if len(text) > length * 2:
+        raise ValueError("value too large")
+    return bytes(int(text[i:i + 2], 16) for i in range(0, len(text), 2))
+
+
+def build_sim_frame(address, tick=0) -> bytes:
+    '''生成一帧仿真应答，字段在样例基础上缓慢变化，结构与真实表计一致'''
+    data = bytearray(SIM_TEMPLATE_DATA)
+    values = [
+        17 + (tick // 5) % 3,     # HP   0.17 ~ 0.19 kW
+        0,                        # FRate 0.00 m³/h
+        3709 + tick // 10,        # AF   累计流量
+        1905,                     # ST   19.05 ℃
+        4542 + (tick // 7) % 3,   # RT   45.42 ~ 45.44 ℃
+        55804 + tick // 1800,     # AT   累计工作时间
+    ]
+    for (abbr, name, offset, length, decimals, unit), value in zip(HEAT_FIELDS, values):
+        start = len(data) + offset
+        data[start:start + length] = int_to_bcd(value, length)
+    now = datetime.now()
+    data[-9:-2] = bytes([0x20] + [int_to_bcd(v, 1)[0] for v in
+                                  (now.year % 100, now.month, now.day,
+                                   now.hour, now.minute, now.second)])
+    data[-2:] = b"\x00\x70"
+
+    addr = normalize_address(address)
+    if addr is None:
+        addr = bytes.fromhex("61159002000000")
+    body = bytes([0x68, METER_TYPE_HEAT]) + addr[::-1] + bytes([0x81, len(data)]) + bytes(data)
+    body += bytes([sum(body) & 0xFF, 0x16])
+    return b"\xFE\xFE" + body
 
 
 def normalize_address(text) -> bytes:
@@ -137,7 +185,7 @@ def parse_heat_data(data: bytes):
     if len(data) < 46:
         return None
     fields = []
-    for name, offset, length, decimals, unit in HEAT_FIELDS:
+    for abbr, name, offset, length, decimals, unit in HEAT_FIELDS:
         start = len(data) + offset
         raw = data[start:start + length]
         try:
@@ -145,7 +193,7 @@ def parse_heat_data(data: bytes):
             text = "{:.{}f}".format(value / (10 ** decimals), decimals)
         except ValueError:
             text = None
-        fields.append((name, text, raw, unit))
+        fields.append((abbr, text, raw, unit))
     return {
         "fields": fields,
         "time": decode_datetime(data[-9:-2]),
@@ -154,32 +202,27 @@ def parse_heat_data(data: bytes):
 
 
 def format_parse_result(info) -> str:
-    '''把解析结果格式化为多行文本'''
-    stamp = datetime.now().strftime("%H:%M:%S.%f")[:-3]
-    type_name = METER_TYPE_NAMES.get(info["type"], "Type 0x{:02X}".format(info["type"]))
-    lines = ["[{}] <= {} {}".format(stamp, info["address"], type_name)]
+    '''把解析结果格式化为单行文本，如：
+       [2026-11-26 15:09:42.245] HP: 0.17 kW, FRate: 0.00 m³/h, AF: 3709 m³, ST: 19.09 ℃, RT: 46.72 ℃, AT: 55803 h, RT 2026-11-27 08:52:05, St: 00 70
+    '''
+    stamp = utils.datetime_format_ms(datetime.now())
     data = info["data"]
     if info["ctrl"] == 0x81 and data[:2] == READ_DATA[:2]:
         parsed = parse_heat_data(data)
         if parsed is None:
-            lines.append("  " + _("Data length {} not as expected 46, show raw only").format(len(data)))
-        else:
-            for name, text, raw, unit in parsed["fields"]:
-                if text is None:
-                    lines.append("  {}: {} ({})".format(name, _("BCD error"), hex_str(raw)))
-                else:
-                    lines.append("  {}: {} {}".format(name, text, unit))
-            lines.append("  {}: {}".format(_("Real Time"), parsed["time"] or _("Invalid")))
-            lines.append("  {}: {}".format(_("Status"), hex_str(parsed["status"])))
-    else:
-        if info["ctrl"] == 0x81:
-            lines.append("  DI {} ({})".format(hex_str(data[:2]), _("Unknown")))
-            lines.append("  {}: {}".format(_("Data"), hex_str(data)))
-        else:
-            lines.append("  {}: 0x{:02X}".format(_("Control Code"), info["ctrl"]))
-            lines.append("  {}: {}".format(_("Data"), hex_str(data)))
-    lines.append("  {}: {}".format(_("Raw frame"), hex_str(info["frame"])))
-    return "\n".join(lines) + "\n"
+            return "[{}] data length {} not as expected 46\n".format(stamp, len(data))
+        parts = []
+        for abbr, text, raw, unit in parsed["fields"]:
+            if text is None:
+                parts.append("{}: {} ({})".format(abbr, _("BCD error"), hex_str(raw)))
+            else:
+                parts.append("{}: {} {}".format(abbr, text, unit))
+        parts.append("RT {}".format(parsed["time"] or _("Invalid")))
+        parts.append("St: {}".format(hex_str(parsed["status"])))
+        return "[{}] {}\n".format(stamp, ", ".join(parts))
+    if info["ctrl"] == 0x81:
+        return "[{}] DI {} ({})\n".format(stamp, hex_str(data[:2]), _("Unknown"))
+    return "[{}] {}: 0x{:02X}\n".format(stamp, _("Control Code"), info["ctrl"])
 
 
 class Plugin(DbgPlugin):
@@ -194,6 +237,10 @@ class Plugin(DbgPlugin):
             "address": "61159002000000",
             "autoRead": False,
             "autoReadInterval": 1000,
+            "saveParse": False,
+            "saveParsePath": "",
+            "simulate": False,
+            "simulateInterval": 2000,
         }
         for k in default:
             if k not in self.config:
@@ -202,6 +249,8 @@ class Plugin(DbgPlugin):
         self.lastParseTime = 0
         self.lockParse = threading.Lock()
         self.readTimer = None
+        self.simTimer = None
+        self.simTick = 0
 
     def onWidgetMain(self, parent):
         mainWidget = super().onWidgetMain(parent)
@@ -242,6 +291,12 @@ class Plugin(DbgPlugin):
         self.autoReadInterval.setProperty("class", "smallInput")
         self.autoReadInterval.setMaximumWidth(75)
         self.autoReadInterval.setToolTip(_("Auto read interval, unit: ms"))
+        self.simulateCheckBox = QCheckBox(_("Simulate Output"))
+        self.simulateCheckBox.setToolTip(_("Output simulated meter data periodically, no hardware needed"))
+        self.simulateInterval = QLineEdit("2000")
+        self.simulateInterval.setProperty("class", "smallInput")
+        self.simulateInterval.setMaximumWidth(75)
+        self.simulateInterval.setToolTip(_("Simulation interval, unit: ms"))
         grid.addWidget(self.addressLabel, 0, 0, 1, 1)
         grid.addWidget(self.addressInput, 0, 1, 1, 3)
         grid.addWidget(QLabel(_("Read Command")), 1, 0, 1, 1)
@@ -249,8 +304,27 @@ class Plugin(DbgPlugin):
         grid.addWidget(self.readButton, 2, 0, 1, 2)
         grid.addWidget(self.autoReadCheckBox, 2, 2, 1, 1)
         grid.addWidget(self.autoReadInterval, 2, 3, 1, 1)
+        grid.addWidget(self.simulateCheckBox, 3, 0, 1, 2)
+        grid.addWidget(self.simulateInterval, 3, 2, 1, 2)
         self.meterGroupBox.setLayout(grid)
         layout.addWidget(self.meterGroupBox)
+
+        self.saveParseGroupBox = QGroupBox(_("Save Parsed Data"))
+        saveGrid = QGridLayout()
+        saveGrid.setContentsMargins(4, 4, 4, 4)
+        saveGrid.setVerticalSpacing(3)
+        saveGrid.setHorizontalSpacing(4)
+        self.saveParseCheckBox = QCheckBox(_("Save parsed data to file"))
+        self.saveParsePathEdit = QLineEdit()
+        self.saveParsePathEdit.setReadOnly(True)
+        self.saveParsePathEdit.setPlaceholderText(_("Select a file to save parsed data"))
+        self.saveParseBrowseBtn = QPushButton(_("Browse..."))
+        saveGrid.addWidget(self.saveParseCheckBox, 0, 0, 1, 4)
+        saveGrid.addWidget(QLabel(_("File")), 1, 0, 1, 1)
+        saveGrid.addWidget(self.saveParsePathEdit, 1, 1, 1, 2)
+        saveGrid.addWidget(self.saveParseBrowseBtn, 1, 3, 1, 1)
+        self.saveParseGroupBox.setLayout(saveGrid)
+        layout.addWidget(self.saveParseGroupBox)
         return widget
 
     def onUiInitDone(self):
@@ -258,18 +332,32 @@ class Plugin(DbgPlugin):
         self.addressInput.setText(self.config["address"])
         self.autoReadInterval.setText(str(self.config["autoReadInterval"]))
         self.autoReadCheckBox.setChecked(self.config["autoRead"])
+        self.simulateCheckBox.setChecked(self.config["simulate"])
+        self.simulateInterval.setText(str(self.config["simulateInterval"]))
+        self.saveParseCheckBox.setChecked(self.config["saveParse"])
+        self.saveParsePathEdit.setText(self.config["saveParsePath"])
+        self.saveParsePathEdit.setToolTip(self.config["saveParsePath"])
         self.updateFramePreview()
         self.addressInput.textChanged.connect(self.onAddressChanged)
         self.readButton.clicked.connect(self.onReadOnce)
         self.autoReadCheckBox.clicked.connect(self.onAutoReadChanged)
         self.autoReadInterval.textChanged.connect(self.onAutoReadIntervalChanged)
+        self.simulateCheckBox.clicked.connect(self.onSimulateChanged)
+        self.simulateInterval.textChanged.connect(self.onSimulateIntervalChanged)
+        self.saveParseCheckBox.clicked.connect(lambda: self.bindVar(self.saveParseCheckBox, self.config, "saveParse"))
+        self.saveParseBrowseBtn.clicked.connect(self.selectParseFile)
         self.readTimer = QTimer()
         self.readTimer.timeout.connect(self.onAutoReadTimeout)
+        self.simTimer = QTimer()
+        self.simTimer.timeout.connect(self.onSimulateTimeout)
         if self.config["autoRead"]:
             self.startAutoRead()
+        if self.config["simulate"]:
+            self.startSimulate()
 
     def onDel(self):
         self.stopAutoRead()
+        self.stopSimulate()
         super().onDel()
 
     def onConnChanged(self, status, msg):
@@ -293,6 +381,40 @@ class Plugin(DbgPlugin):
         self.parseArea.moveCursor(QTextCursor.End)
         self.parseArea.insertPlainText(text)
         self.parseArea.moveCursor(QTextCursor.End)
+
+    def selectParseFile(self):
+        oldPath = self.config.get("saveParsePath", "")
+        if oldPath and os.path.isdir(oldPath):
+            start = os.path.join(oldPath, "waterflow_parse.log")
+        elif oldPath:
+            start = oldPath
+        else:
+            start = os.path.join(os.getcwd(), "waterflow_parse.log")
+        fileName_choose, filetype = QFileDialog.getSaveFileName(
+            self.mainWidget,
+            _("Select file"),
+            start,
+            _("Log file (*.log);;txt file (*.txt);;All Files (*)"))
+        if not fileName_choose:
+            return
+        self.saveParsePathEdit.setText(fileName_choose)
+        self.saveParsePathEdit.setToolTip(fileName_choose)
+        self.config["saveParsePath"] = fileName_choose
+
+    def saveParseText(self, text):
+        '''把一行解析结果追加写入用户指定文件（config 为唯一事实来源）'''
+        if not self.config.get("saveParse") or not self.config.get("saveParsePath"):
+            return
+        path = self.config["saveParsePath"]
+        try:
+            folder = os.path.dirname(path)
+            if folder and not os.path.exists(folder):
+                os.makedirs(folder, exist_ok=True)
+            with open(path, "a", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        except Exception as e:
+            self.hintSignal.emit("error", _("Error"),
+                                 _("Save parsed data failed:") + " " + str(e))
 
     def updateFramePreview(self):
         frame = build_read_frame(self.config["address"])
@@ -351,8 +473,42 @@ class Plugin(DbgPlugin):
         if frame:
             self.send(data_bytes=frame, callback=self.onSent)
 
+    def onSimulateChanged(self):
+        self.config["simulate"] = self.simulateCheckBox.isChecked()
+        if self.config["simulate"]:
+            self.startSimulate()
+        else:
+            self.stopSimulate()
+
+    def onSimulateIntervalChanged(self):
+        self.bindVar(self.simulateInterval, self.config, "simulateInterval", vtype=int,
+                     vErrorMsg=_("Simulation interval error, must be integer"), emptyDefault="2000")
+        if self.config["simulate"]:
+            self.startSimulate()
+
+    def startSimulate(self):
+        if self.simTimer is None:
+            return
+        try:
+            interval = max(200, int(self.config["simulateInterval"]))
+        except Exception:
+            interval = 2000
+        self.simTimer.start(interval)
+
+    def stopSimulate(self):
+        if self.simTimer is not None:
+            self.simTimer.stop()
+
+    def onSimulateTimeout(self):
+        '''仿真输出：与真实表计走同一条解析 / 显示 / 保存链路'''
+        self.simTick += 1
+        self.consumeBytes(build_sim_frame(self.config["address"], self.simTick))
+
     def onReceived(self, data: bytes):
         super().onReceived(data)
+        self.consumeBytes(data)
+
+    def consumeBytes(self, data: bytes):
         with self.lockParse:
             now = time.time()
             # 超过 2s 未收到新数据，丢弃残留半帧
@@ -385,5 +541,7 @@ class Plugin(DbgPlugin):
                 buf = buf[total:]
                 info = parse_frame(frame)
                 if info:
-                    self.parseSignal.emit(format_parse_result(info))
+                    text = format_parse_result(info)
+                    self.parseSignal.emit(text)
+                    self.saveParseText(text)
             self.rxParseBuf = buf

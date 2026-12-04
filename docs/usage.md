@@ -434,3 +434,31 @@ python3 pack.py
 - **换 Python 版本后打包异常**：删除 `build/`、`dist/`、`comtool.spec` 再重打。
 - **Windows 杀毒误报**：PyInstaller 单文件/打包产物常见误报，添加信任或使用绿色版目录。
 - **多实例**：macOS 的 `comtool.spec` 已在 `pack.py` 中写入 `LSMultipleInstancesProhibited=False`，可多开。
+
+### 14.7 增量补丁包（只更新改动文件）
+
+完整包有数百 MB，小版本修复时只需发布补丁包 `comtool_patch_v<版本>.zip`（如 `comtool_patch_v3.4.1.zip`）。
+
+- 补丁包内容：只包含相对上一个已部署版本有变更的文件，并保留原目录结构，例如：
+
+```
+comtool/comtool.exe
+comtool/_internal/base_library.zip
+comtool/_internal/locales/zh_CN/LC_MESSAGES/messages.mo
+comtool/_internal/locales/zh_CN/LC_MESSAGES/messages.po
+```
+
+- 生成方式：以现有部署目录为基线做 MD5 快照，重新打包后对比，仅把新增/变化的文件按目录结构收集到补丁包（部署目录见 `dist\comtool`）。
+
+使用步骤：
+
+1. 关闭正在运行的 COMTool（否则 `comtool.exe` 被占用会覆盖失败）。
+2. 把补丁 zip **解压到 `comtool` 文件夹的上一级目录**（即完整包解压后、能看到 `comtool` 目录的那一层），不是解压进 `comtool` 内部。
+3. 提示文件已存在时选择「替换/覆盖」。
+4. 重新启动 `comtool\comtool.exe`，在标题栏「关于/帮助」窗口中确认版本。
+
+注意：
+
+- 必须解压到「包含 `comtool` 目录的那一层」，因为补丁包内已带 `comtool/` 前缀；多解压一层会变成 `comtool\comtool\...`。
+- 补丁只覆盖改动文件，未包含的旧文件（如插件、资源）保持原样，因此只能用于已有完整部署的目录做升级；全新机器请使用完整包（第 14.3 节的 `.7z`/绿色版目录）。
+- 跨大版本（依赖、Python 运行时变动）升级仍建议用完整包覆盖，避免残留旧依赖。

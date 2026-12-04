@@ -138,6 +138,7 @@ def pack():
     else:
         cmd = PYINSTALLER + hidden_imports_args + ["-p", "COMTool", "--add-data=COMTool/assets:assets", "--add-data=COMTool/locales:locales", "--add-data=COMTool/protocols:protocols", "--add-data=README.MD:./", "--add-data=README_ZH.MD:./", "-i=COMTool/assets/logo.ico", "-w", "COMTool/Main.py", "-n", "comtool"]
 
+    cmd.append("--noconfirm")
     print("-- execute:", " ".join(cmd))
     ret = subprocess.call(cmd)
     if ret != 0:
